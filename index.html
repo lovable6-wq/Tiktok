@@ -1,1 +1,179 @@
 
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TikTok Web — Glass</title>
+<style>
+  :root{
+    --bg:#0a0a0b;
+    --glass:rgba(255,255,255,.06);
+    --glass-strong:rgba(255,255,255,.10);
+    --border:rgba(255,255,255,.12);
+    --text:#f5f5f7;
+    --muted:rgba(245,245,247,.55);
+    --accent:#a855f7;
+    --accent2:#ff2a6d;
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{margin:0;min-height:100%;font-family:-apple-system,BlinkMacSystemFont,"SF Pro Display","Inter",system-ui,sans-serif;background:var(--bg);color:var(--text);overflow-x:hidden}
+  body::before,body::after{
+    content:"";position:fixed;border-radius:50%;filter:blur(90px);opacity:.55;pointer-events:none;z-index:0;
+  }
+  body::before{width:520px;height:520px;background:#5b5b66;top:-180px;left:-120px;animation:float1 14s ease-in-out infinite}
+  body::after{width:460px;height:460px;background:#2a2a30;bottom:-160px;right:-120px;animation:float2 18s ease-in-out infinite}
+  @keyframes float1{50%{transform:translate(80px,60px) scale(1.1)}}
+  @keyframes float2{50%{transform:translate(-70px,-50px) scale(1.08)}}
+  .wrap{position:relative;z-index:1;max-width:720px;margin:0 auto;padding:28px 18px 64px}
+  .glass{
+    background:var(--glass);border:1px solid var(--border);border-radius:26px;
+    backdrop-filter:blur(22px) saturate(180%);-webkit-backdrop-filter:blur(22px) saturate(180%);
+    box-shadow:0 8px 32px rgba(0,0,0,.45), inset 0 1px 0 rgba(255,255,255,.12);
+  }
+  h1{font-size:28px;font-weight:700;letter-spacing:-.02em;margin:0 0 6px}
+  .sub{color:var(--muted);font-size:14px;margin-bottom:22px}
+  .card{padding:20px;margin-bottom:16px}
+  label{display:block;font-size:12px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);margin-bottom:8px}
+  input,select{
+    width:100%;padding:14px 16px;border-radius:16px;border:1px solid var(--border);
+    background:rgba(255,255,255,.05);color:var(--text);font-size:15px;outline:none;
+    transition:.2s;backdrop-filter:blur(10px);
+  }
+  input:focus,select:focus{border-color:rgba(255,255,255,.35);background:rgba(255,255,255,.09)}
+  .row{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+  .btns{display:flex;gap:12px;margin-top:18px}
+  button{
+    flex:1;padding:15px;border-radius:18px;border:1px solid var(--border);
+    background:linear-gradient(135deg,rgba(168,85,247,.85),rgba(255,42,109,.85));
+    color:#fff;font-size:15px;font-weight:600;cursor:pointer;transition:.2s;
+    box-shadow:0 6px 24px rgba(168,85,247,.35);
+  }
+  button:active{transform:scale(.97)}
+  button.ghost{background:var(--glass-strong);box-shadow:none;font-weight:500}
+  button:disabled{opacity:.45;cursor:not-allowed;transform:none}
+  .stats{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:16px}
+  .stat{padding:14px;border-radius:18px;background:rgba(255,255,255,.05);border:1px solid var(--border);text-align:center}
+  .stat .v{font-size:20px;font-weight:700}
+  .stat .k{font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.06em;margin-top:2px}
+  .bar{height:8px;border-radius:99px;background:rgba(255,255,255,.08);overflow:hidden;margin-top:16px}
+  .bar i{display:block;height:100%;width:0;border-radius:99px;background:linear-gradient(90deg,#a855f7,#ff2a6d);transition:width .3s}
+  .pill{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--muted);padding:6px 12px;border-radius:99px;background:rgba(255,255,255,.05);border:1px solid var(--border)}
+  .dot{width:7px;height:7px;border-radius:50%;background:#555}
+  .dot.on{background:#34d399;box-shadow:0 0 10px #34d399}
+  .err{color:#ff6b81;font-size:13px;margin-top:10px;min-height:18px}
+  @media(max-width:520px){.row{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="glass card">
+    <h1>tiktok web</h1>
+    <div class="sub">glass control · views & shares</div>
+
+    <label>url o video id</label>
+    <input id="url" placeholder="https://vm.tiktok.com/... o 7xxxxxxxxxxxxxxxx">
+
+    <div class="row" style="margin-top:14px">
+      <div>
+        <label>modo</label>
+        <select id="mode">
+          <option value="view">views</option>
+          <option value="share">shares</option>
+        </select>
+      </div>
+      <div>
+        <label>concurrencia</label>
+        <input id="conc" type="number" value="50" min="1" max="500">
+      </div>
+    </div>
+
+    <div style="margin-top:14px">
+      <label>target (views)</label>
+      <input id="target" type="number" value="100" min="1">
+    </div>
+
+    <div class="btns">
+      <button id="go">start</button>
+      <button id="stop" class="ghost" disabled>stop</button>
+    </div>
+    <div class="err" id="err"></div>
+
+    <div class="bar"><i id="bar"></i></div>
+    <div class="stats">
+      <div class="stat"><div class="v" id="sent">0</div><div class="k">sent</div></div>
+      <div class="stat"><div class="v" id="rate">0</div><div class="k">rate/s</div></div>
+      <div class="stat"><div class="v" id="fail">0</div><div class="k">fail</div></div>
+    </div>
+
+    <div style="margin-top:16px;display:flex;justify-content:space-between;align-items:center">
+      <span class="pill"><span class="dot" id="dot"></span><span id="modeLbl">idle</span></span>
+      <span class="pill" id="forgeLbl">forge: ?</span>
+    </div>
+  </div>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+let polling = null;
+
+async function health(){
+  try{
+    const r = await fetch('/api/health');
+    const j = await r.json();
+    $('forgeLbl').textContent = 'forge: ' + (j.forge ? 'on' : 'fallback');
+  }catch(e){}
+}
+health();
+
+function setBusy(b){
+  $('go').disabled = b;
+  $('stop').disabled = !b;
+  $('dot').classList.toggle('on', b);
+  $('modeLbl').textContent = b ? 'running' : 'idle';
+}
+
+$('go').onclick = async () => {
+  $('err').textContent = '';
+  const body = {
+    url: $('url').value.trim(),
+    target: parseInt($('target').value) || 100,
+    concurrency: parseInt($('conc').value) || 50,
+    mode: $('mode').value
+  };
+  if(!body.url){ $('err').textContent = 'poné una url o id'; return; }
+  setBusy(true);
+  try{
+    const r = await fetch('/api/start', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(body)});
+    const j = await r.json();
+    if(!r.ok){ $('err').textContent = j.error || 'error'; setBusy(false); return; }
+    poll();
+  }catch(e){ $('err').textContent = String(e); setBusy(false); }
+};
+
+$('stop').onclick = async () => {
+  await fetch('/api/stop', {method:'POST'});
+};
+
+function poll(){
+  if(polling) clearInterval(polling);
+  polling = setInterval(async () => {
+    try{
+      const r = await fetch('/api/status');
+      const j = await r.json();
+      if(!j.active && j.finished){
+        clearInterval(polling); polling = null; setBusy(false);
+      }
+      if(j.sent !== undefined){
+        $('sent').textContent = j.sent;
+        $('rate').textContent = j.rate;
+        $('fail').textContent = j.failed;
+        const pct = j.target >= 1e8 ? 100 : Math.min(100, (j.sent / j.target) * 100);
+        $('bar').style.width = pct + '%';
+      }
+    }catch(e){}
+  }, 500);
+}
+</script>
+</body>
+</html>
