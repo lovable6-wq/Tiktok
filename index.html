@@ -67,7 +67,7 @@
     <div class="head">
       <div>
         <h1>tiktok web</h1>
-        <div class="sub">glass control · views · shares · probe</div>
+        <div class="sub">unsigned legacy · views · shares · probe</div>
       </div>
       <div class="banner" id="banner"></div>
     </div>
@@ -85,8 +85,8 @@
         <div><label>modo</label>
           <select id="mode"><option value="view">views</option><option value="share">shares</option></select>
         </div>
-        <div><label>concurrencia</label>
-          <input id="conc" type="number" value="50" min="1" max="500">
+        <div><label>workers</label>
+          <input id="conc" type="number" value="100" min="1" max="1000">
         </div>
       </div>
       <div style="margin-top:14px">
@@ -106,7 +106,7 @@
       </div>
       <div style="margin-top:16px;display:flex;justify-content:space-between;align-items:center">
         <span class="pill"><span class="dot" id="dot"></span><span id="modeLbl">idle</span></span>
-        <span class="pill" id="forgeLbl">forge: ?</span>
+        <span class="pill" id="infoLbl">unsigned-legacy</span>
       </div>
     </div>
 
@@ -137,8 +137,9 @@
       <div id="pResult" class="hidden">
         <div class="kv"><b>veredicto</b><span id="pVerdict"></span></div>
         <div class="kv"><b>http status</b><span id="pStatus"></span></div>
-        <div class="kv"><b>status_code=0</b><span id="pOk"></span></div>
-        <div class="kv"><b>firma</b><span id="pForge"></span></div>
+        <div class="kv"><b>charset utf-8</b><span id="pOk"></span></div>
+        <div class="kv"><b>content-type</b><span id="pCtype"></span></div>
+        <div class="kv"><b>build</b><span id="pBuild"></span></div>
         <div class="kv"><b>device</b><span id="pDev"></span></div>
         <pre class="out" id="pBody"></pre>
         <pre class="out" id="pFull"></pre>
@@ -153,19 +154,14 @@ let polling = null;
 let lastGenJson = null;
 let lastProbeJson = null;
 
-async function health(){
-  try{
-    const r = await fetch('/api/health'); const j = await r.json();
-    $('forgeLbl').textContent = 'forge: ' + (j.forge ? 'on' : 'fallback');
-  }catch(e){}
-}
-health();
-
 (async () => {
   try{
-    const r = await fetch('/api/banner');
-    const j = await r.json();
+    const r = await fetch('/api/banner'); const j = await r.json();
     $('banner').textContent = j.banner;
+  }catch(e){}
+  try{
+    const r = await fetch('/api/info'); const j = await r.json();
+    $('infoLbl').textContent = j.mode || 'unsigned-legacy';
   }catch(e){}
 })();
 
@@ -189,7 +185,7 @@ $('go').onclick = async () => {
   const body = {
     url: $('url').value.trim(),
     target: parseInt($('target').value) || 100,
-    concurrency: parseInt($('conc').value) || 50,
+    concurrency: parseInt($('conc').value) || 100,
     mode: $('mode').value
   };
   if(!body.url){ $('err').textContent = 'poné una url o id'; return; }
@@ -255,12 +251,13 @@ $('pGo').onclick = async () => {
     lastProbeJson = JSON.stringify(j, null, 2);
     const ok = j.ok_status_code_0 === true;
     $('pVerdict').innerHTML = ok
-      ? '<span class="badge ok">TikTok aceptó (status_code 0)</span>'
-      : '<span class="badge bad">TikTok NO contó (status_code != 0 o body raro)</span>';
+      ? '<span class="badge ok">TikTok aceptó (charset utf-8)</span>'
+      : '<span class="badge bad">TikTok NO contó (sin charset utf-8)</span>';
     $('pStatus').textContent = String(j.status);
     $('pOk').textContent = String(j.ok_status_code_0);
-    $('pForge').textContent = j.forge ? 'forge activo' : 'fallback legacy (X-Gorgon hardcodeado)';
-    $('pDev').textContent = j.device ? `${j.device.device_type} · ${j.device.channel} · ${j.device.device_id}` : '—';
+    $('pCtype').textContent = j.content_type || '(vacío)';
+    $('pBuild').textContent = String(j.build);
+    $('pDev').textContent = j.device ? `${j.device.device_type} · ${j.device.channel} · ${j.device.region} · ${j.device.device_id}` : '—';
     $('pBody').textContent = j.body_preview || '(vacío)';
     $('pFull').textContent = lastProbeJson;
     $('pResult').classList.remove('hidden');
