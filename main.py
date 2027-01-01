@@ -531,3 +531,103 @@ if __name__ == "__main__":
         main()
     except KeyboardInterrupt:
         print(f"\n  {C.RED}stopped{C.RESET}")
+        # ─────────────────────────────────────────────────────────────
+#  Web bridge — lo que server.py importa. El CLI de arriba sigue igual.
+# ─────────────────────────────────────────────────────────────
+
+def get_banner() -> str:
+    """Devuelve el banner ASCII como string, para mostrarlo en la web."""
+    return BANNER.strip("\n")
+
+
+def generate_devices(amount: int) -> list:
+    """Versión no-interactiva del run_device_gen para la web.
+    Devuelve una lista de dicts (no escribe archivos)."""
+    amount = max(1, min(5000, int(amount)))
+    out = []
+    for _ in range(amount):
+        d = Device()
+        out.append({
+            "device_id": d.device_id,
+            "iid": d.install_id,
+            "device_type": d.device_type,
+            "device_brand": d.device_brand,
+            "cdid": d.cdid,
+            "openudid": d.openudid,
+            "os_version": d.os_version,
+            "version_code": "300804",
+            "version_name": "3.0.1.0",
+            "update_version_code": "300804",
+            "manifest_version_code": "3008040",
+            "aid": "1180",
+            "channel": d.channel,
+            "app_name": "trill",
+            "user_agent": d.ua,
+            "platform": d.platform,
+        })
+    return out
+
+
+class Job:
+    """Estado de un job en curso, legible desde la web."""
+    def __init__(self, vid, target, conc, delta_field):
+        self.vid = vid
+        self.target = target
+        self.conc = conc
+        self.delta_field = delta_field
+        self.stats = Stats()
+        self.stop = threading.Event()
+        self.started = time.time()
+        self.finished = False
+        self.error = None
+        self._threads = []
+
+    def snapshot(self):
+        s, f, e = self.stats.snap()
+        elapsed = time.time() - self.started
+        return {
+            "vid": self.vid,
+            "target": self.target,
+            "sent": s,
+            "failed": f,
+            "errors": e,
+            "elapsed": round(elapsed, 1),
+            "rate": round(s / elapsed, 1) if elapsed else 0,
+            "mode": "forge" if HAS_FORGE else "legacy",
+            "finished": self.finished,
+            "error": self.error,
+        }
+
+
+def start_job(vid, target, conc, delta_field):
+    """Arranca el job en threads y devuelve un Job (no bloquea)."""
+    job = Job(vid, target, conc, delta_field)
+    sender = Sender(conc)
+
+    def worker():
+        while not job.stop.is_set():
+            if job.stats.sent >= target:
+                return
+            d = Device()
+            sender.send(vid, d, job.stats, delta_field)
+
+    for _ in range(conc):
+        t = threading.Thread(target=worker, daemon=True)
+        t.start()
+        job._threads.append(t)
+
+    def monitor():
+        while not job.stop.is_set():
+            s, _, _ = job.stats.snap()
+            if s >= target:
+                break
+            if all(not t.is_alive() for t in job._threads):
+                break
+            time.sleep(0.2)
+        job.stop.set()
+        for t in job._threads:
+            t.join(timeout=0.5)
+        job.finished = True
+
+    threading.Thread(target=monitor, daemon=True).start()
+    return job
