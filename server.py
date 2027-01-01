@@ -13,7 +13,7 @@ CURRENT = {"job": None}
 class StartReq(BaseModel):
     url: str
     target: int = 100
-    concurrency: int = 50
+    concurrency: int = 100
     mode: str = "view"
 
 
@@ -39,10 +39,10 @@ def api_banner():
 @app.get("/api/info")
 def api_info():
     return {
-        "forge": main.HAS_FORGE,
         "host": main.HOST,
         "endpoint": main.ENDPOINT,
-        "version": main.VERSION_NAME,
+        "builds": main.BUILDS,
+        "mode": "unsigned-legacy",
     }
 
 
@@ -58,7 +58,7 @@ def api_gen(req: GenReq):
 @app.post("/api/probe")
 def api_probe(req: ProbeReq):
     try:
-        vid = main.resolve_vid(req.url)
+        vid = main.resolve_video_id(req.url)
     except Exception as e:
         return JSONResponse({"error": str(e)}, status_code=400)
     delta = "play_delta" if req.mode == "view" else "share_delta"
@@ -74,11 +74,11 @@ def api_start(req: StartReq):
     if CURRENT["job"] and not CURRENT["job"].finished:
         return JSONResponse({"error": "job en curso"}, status_code=409)
     try:
-        vid = main.resolve_vid(req.url)
+        vid = main.resolve_video_id(req.url)
     except Exception as e:
         return JSONResponse({"error": str(e)}, status_code=400)
 
-    conc = max(1, min(500, req.concurrency))
+    workers = max(1, min(1000, req.concurrency))
     if req.mode == "view":
         target = max(1, req.target)
         delta = "play_delta"
@@ -86,7 +86,7 @@ def api_start(req: StartReq):
         target = 10**9
         delta = "share_delta"
 
-    job = main.start_job(vid, target, conc, delta)
+    job = main.start_job(vid, target, workers, delta)
     CURRENT["job"] = job
     JOBS[vid] = job
     return {"ok": True, "vid": vid}
@@ -113,4 +113,4 @@ def api_stop():
 
 @app.get("/api/health")
 def health():
-    return {"ok": True, "forge": main.HAS_FORGE}
+    return {"ok": True, "mode": "unsigned-legacy"}
