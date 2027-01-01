@@ -228,6 +228,10 @@ class Sender:
                 self.version_code = str(version_code_for(VERSION_NAME))
             except Exception:
                 pass
+        self.last_status = None
+        self.last_body = None
+        self.last_url = None
+        self.last_headers_sent = None
 
     def _params(self, d):
         return (
@@ -285,6 +289,10 @@ class Sender:
 
         try:
             r = self.session.post(url, data=body, headers=headers, timeout=DEADLINE)
+            self.last_status = r.status_code
+            self.last_body = r.text[:2000]
+            self.last_url = url
+            self.last_headers_sent = headers
             if r.status_code == 200:
                 stats.inc("sent")
             elif r.status_code == 429:
@@ -293,8 +301,12 @@ class Sender:
             else:
                 stats.inc("failed")
         except requests.Timeout:
+            self.last_status = -1
+            self.last_body = "TIMEOUT"
             stats.inc("failed")
-        except Exception:
+        except Exception as e:
+            self.last_status = -2
+            self.last_body = f"EXCEPTION: {e}"
             stats.inc("errors")
 
 
@@ -526,23 +538,15 @@ def main():
             time.sleep(1)
 
 
-if __name__ == "__main__":
-    try:
-        main()
-    except KeyboardInterrupt:
-        print(f"\n  {C.RED}stopped{C.RESET}")
-        # ─────────────────────────────────────────────────────────────
+# ─────────────────────────────────────────────────────────────
 #  Web bridge — lo que server.py importa. El CLI de arriba sigue igual.
 # ─────────────────────────────────────────────────────────────
 
 def get_banner() -> str:
-    """Devuelve el banner ASCII como string, para mostrarlo en la web."""
     return BANNER.strip("\n")
 
 
 def generate_devices(amount: int) -> list:
-    """Versión no-interactiva del run_device_gen para la web.
-    Devuelve una lista de dicts (no escribe archivos)."""
     amount = max(1, min(5000, int(amount)))
     out = []
     for _ in range(amount):
@@ -568,8 +572,42 @@ def generate_devices(amount: int) -> list:
     return out
 
 
+def probe_request(vid: str, delta_field: str = "play_delta") -> dict:
+    sender = Sender(1)
+    d = Device()
+    stats = Stats()
+    sender.send(vid, d, stats, delta_field)
+
+    body = sender.last_body or ""
+    ok = False
+    try:
+        import json as _json
+        data = _json.loads(body)
+        ok = data.get("status_code") == 0
+    except Exception:
+        ok = ('"status_code":0' in body) or ('"status_code": 0' in body)
+
+    return {
+        "vid": vid,
+        "delta_field": delta_field,
+        "status": sender.last_status,
+        "ok_status_code_0": ok,
+        "body_preview": body,
+        "url": sender.last_url,
+        "headers_sent": sender.last_headers_sent,
+        "forge": HAS_FORGE,
+        "device": {
+            "device_id": d.device_id,
+            "iid": d.install_id,
+            "device_type": d.device_type,
+            "os_version": d.os_version,
+            "ua": d.ua,
+            "channel": d.channel,
+        },
+    }
+
+
 class Job:
-    """Estado de un job en curso, legible desde la web."""
     def __init__(self, vid, target, conc, delta_field):
         self.vid = vid
         self.target = target
@@ -600,7 +638,6 @@ class Job:
 
 
 def start_job(vid, target, conc, delta_field):
-    """Arranca el job en threads y devuelve un Job (no bloquea)."""
     job = Job(vid, target, conc, delta_field)
     sender = Sender(conc)
 
@@ -631,3 +668,10 @@ def start_job(vid, target, conc, delta_field):
 
     threading.Thread(target=monitor, daemon=True).start()
     return job
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except KeyboardInterrupt:
+        print(f"\n  {C.RED}stopped{C.RESET}")
