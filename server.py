@@ -1,0 +1,69 @@
+import os
+from pathlib import Path
+from fastapi import FastAPI
+from fastapi.responses import HTMLResponse, JSONResponse
+from pydantic import BaseModel
+import main
+
+app = FastAPI(title="TikTok Web")
+JOBS = {}
+CURRENT = {"job": None}
+
+
+class StartReq(BaseModel):
+    url: str
+    target: int = 100
+    concurrency: int = 50
+    mode: str = "view"
+
+
+@app.get("/", response_class=HTMLResponse)
+def index():
+    return Path("index.html").read_text(encoding="utf-8")
+
+
+@app.post("/api/start")
+def api_start(req: StartReq):
+    if CURRENT["job"] and not CURRENT["job"].finished:
+        return JSONResponse({"error": "job en curso"}, status_code=409)
+    try:
+        vid = main.resolve_vid(req.url)
+    except Exception as e:
+        return JSONResponse({"error": str(e)}, status_code=400)
+
+    conc = max(1, min(500, req.concurrency))
+    if req.mode == "view":
+        target = max(1, req.target)
+        delta = "play_delta"
+    else:
+        target = 10**9
+        delta = "share_delta"
+
+    job = main.start_job(vid, target, conc, delta)
+    CURRENT["job"] = job
+    JOBS[vid] = job
+    return {"ok": True, "vid": vid}
+
+
+@app.get("/api/status")
+def api_status():
+    job = CURRENT["job"]
+    if not job:
+        return {"active": False}
+    snap = job.snapshot()
+    snap["active"] = not job.finished
+    return snap
+
+
+@app.post("/api/stop")
+def api_stop():
+    job = CURRENT["job"]
+    if job and not job.finished:
+        job.stop.set()
+        return {"ok": True}
+    return {"ok": False}
+
+
+@app.get("/api/health")
+def health():
+    return {"ok": True, "forge": main.HAS_FORGE}
