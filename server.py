@@ -1,3 +1,4 @@
+
 import os
 from pathlib import Path
 from fastapi import FastAPI
@@ -17,9 +18,37 @@ class StartReq(BaseModel):
     mode: str = "view"
 
 
+class GenReq(BaseModel):
+    amount: int = 100
+
+
 @app.get("/", response_class=HTMLResponse)
 def index():
     return Path("index.html").read_text(encoding="utf-8")
+
+
+@app.get("/api/banner")
+def api_banner():
+    return {"banner": main.get_banner()}
+
+
+@app.get("/api/info")
+def api_info():
+    return {
+        "forge": main.HAS_FORGE,
+        "host": main.HOST,
+        "endpoint": main.ENDPOINT,
+        "version": main.VERSION_NAME,
+    }
+
+
+@app.post("/api/gen")
+def api_gen(req: GenReq):
+    try:
+        devices = main.generate_devices(req.amount)
+    except Exception as e:
+        return JSONResponse({"error": str(e)}, status_code=400)
+    return {"count": len(devices), "devices": devices}
 
 
 @app.post("/api/start")
