@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import itertools
+import json
 import random
 import re
 import string
@@ -9,7 +10,7 @@ import sys
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass, asdict
+from dataclasses import dataclass
 from typing import List, Tuple
 
 import requests
@@ -48,17 +49,7 @@ ANDROID_MODELS: List[Tuple[str, str]] = [
     ("Nokia X30", "nokia"), ("Nokia G60", "nokia"),
 ]
 
-IOS_MODELS: List[Tuple[str, str]] = [
-    ("iPhone14,5", "apple"), ("iPhone14,2", "apple"), ("iPhone14,3", "apple"),
-    ("iPhone14,4", "apple"), ("iPhone14,6", "apple"), ("iPhone14,7", "apple"),
-    ("iPhone14,8", "apple"),
-]
-
-LAPTOP_MODELS: List[Tuple[str, str]] = [
-    ("MacBookPro18,1", "apple"), ("MacBookAir10,1", "apple"),
-    ("XPS-15-9520", "dell"), ("ThinkPad-X1-Carbon-Gen10", "lenovo"),
-    ("Surface-Laptop-5", "microsoft"), ("HP-Spectre-x360", "hp"),
-]
+ANDROID_OS = ["10", "11", "12", "13", "14"]
 
 REGIONS = [
     "US", "CA", "GB", "DE", "FR", "IT", "ES", "NL", "SE", "NO",
@@ -66,10 +57,6 @@ REGIONS = [
     "BR", "AR", "MX", "CO", "PE", "CL",
     "AU", "NZ", "RU", "TR", "UA",
 ]
-
-ANDROID_OS = ["10", "11", "12", "13", "14"]
-IOS_OS = ["14.8", "15.6", "16.2", "17.0"]
-DESKTOP_OS = ["10", "11", "12"]
 
 
 def _digits(n: int) -> str:
@@ -89,34 +76,20 @@ class Device:
 
     @classmethod
     def random(cls) -> "Device":
-        kind = random.randint(0, 2)
-        if kind == 0:
-            model, brand = random.choice(ANDROID_MODELS)
-            osv = random.choice(ANDROID_OS)
-            ua = (
-                f"com.ss.android.ugc.trill/300804 "
-                f"(Linux; U; Android {osv}; en_US; {model}; "
-                f"Build/RP1A.200720.012; Cronet/58.0.2991.0)"
-            )
-            channel = "googleplay"
-        elif kind == 1:
-            model, brand = random.choice(IOS_MODELS)
-            osv = random.choice(IOS_OS)
-            ua = f"Trill/300804 (iOS {osv})"
-            channel = "appstore"
-        else:
-            model, brand = random.choice(LAPTOP_MODELS)
-            osv = random.choice(DESKTOP_OS)
-            ua = f"Mozilla/5.0 ({brand}; OS {osv})"
-            channel = "desktop"
-
+        model, brand = random.choice(ANDROID_MODELS)
+        osv = random.choice(ANDROID_OS)
+        ua = (
+            f"com.ss.android.ugc.trill/300804 "
+            f"(Linux; U; Android {osv}; en_US; {model}; "
+            f"Build/RP1A.200720.012; Cronet/58.0.2991.0)"
+        )
         return cls(
             did=_digits(19),
             iid=_digits(19),
             model=model,
             brand=brand,
             os_version=osv,
-            channel=channel,
+            channel="googleplay",
             user_agent=ua,
             region=random.choice(REGIONS),
         )
@@ -161,6 +134,8 @@ class ViewSender:
         self.last_body_sent = None
         self.last_device = None
         self.last_build = None
+        self.last_tt_status = None
+        self.last_tt_msg = None
 
     @staticmethod
     def _build_sessions(n: int) -> List[requests.Session]:
@@ -180,7 +155,6 @@ class ViewSender:
     def send(self, video_id: str, stats: Stats, delta_field: str = "play_delta") -> None:
         dev = self._pool.next()
         build = random.choice(BUILDS)
-        osv = str(random.randint(5, 11))
 
         params = {
             "app_language": "fr",
@@ -189,7 +163,7 @@ class ViewSender:
             "channel": dev.channel,
             "device_type": dev.model,
             "ac": "wifi",
-            "os_version": osv,
+            "os_version": dev.os_version,
             "version_code": str(build),
             "app_name": "trill",
             "device_brand": dev.brand,
@@ -215,6 +189,9 @@ class ViewSender:
             "Content-Type": "application/x-www-form-urlencoded; charset=UTF-8",
             "User-Agent": dev.user_agent,
         }
+
+        self.last_tt_status = None
+        self.last_tt_msg = None
 
         try:
             r = self._session().post(
@@ -259,7 +236,16 @@ class ViewSender:
         self.last_device = dev
         self.last_build = build
 
-        if r.status_code == 200 and "charset=utf-8" in self.last_content_type:
+        accepted = False
+        try:
+            data = json.loads(self.last_body)
+            self.last_tt_status = data.get("status_code")
+            self.last_tt_msg = data.get("status_msg")
+            accepted = self.last_tt_status == 0
+        except Exception:
+            accepted = False
+
+        if r.status_code == 200 and accepted:
             stats.hit("sent")
         else:
             stats.hit("failed")
@@ -271,8 +257,15 @@ def resolve_video_id(text: str) -> str:
         return text
     if "tiktok.com/" not in text:
         raise ValueError("not a tiktok link or numeric id")
-    r = requests.get(text, timeout=10, allow_redirects=True)
+    r = requests.get(
+        text,
+        timeout=10,
+        allow_redirects=True,
+        headers={"User-Agent": "Mozilla/5.0"},
+    )
     m = VID_REGEX.search(r.url)
+    if not m:
+        m = VID_REGEX.search(r.text)
     if not m:
         raise ValueError("couldn't extract video id from final url")
     return m.group(1)
@@ -387,7 +380,7 @@ def generate_devices(amount: int) -> list:
             "os_version": d.os_version,
             "channel": d.channel,
             "user_agent": d.user_agent,
-            "platform": d.channel,
+            "platform": "android",
             "region": d.region,
         })
     return out
@@ -399,8 +392,10 @@ def probe_request(vid: str, delta_field: str = "play_delta") -> dict:
     stats = Stats()
     sender.send(vid, stats, delta_field)
 
-    ctype = sender.last_content_type or ""
-    ok = sender.last_status == 200 and "charset=utf-8" in ctype
+    body = sender.last_body or ""
+    status_code = sender.last_tt_status
+    status_msg = sender.last_tt_msg
+    ok = status_code == 0
 
     return {
         "vid": vid,
@@ -408,13 +403,14 @@ def probe_request(vid: str, delta_field: str = "play_delta") -> dict:
         "status": sender.last_status,
         "ok_status_code_0": ok,
         "ok_unsigned": ok,
-        "content_type": ctype,
-        "body_preview": sender.last_body or "",
+        "tt_status_code": status_code,
+        "tt_status_msg": status_msg,
+        "content_type": sender.last_content_type or "",
+        "body_preview": body,
         "url": sender.last_url,
         "headers_sent": sender.last_headers_sent,
         "params_sent": sender.last_params,
         "body_sent": sender.last_body_sent,
-        "forge": False,
         "mode": "unsigned-legacy",
         "build": sender.last_build,
         "device": {
