@@ -17,8 +17,13 @@ import requests
 from requests.adapters import HTTPAdapter
 
 
-HOST = "api19.tiktokv.com"
-ENDPOINT = f"https://{HOST}/aweme/v1/aweme/stats"
+HOSTS = [
+    "api19.tiktokv.com",
+    "api16-normal-c-useast1a.tiktokv.com",
+    "api19-core-useast5.us.tiktokv.com",
+    "api16-normal-c-useast5.us.tiktokv.com",
+]
+ENDPOINT_PATH = "/aweme/v1/aweme/stats"
 TIMEOUT = 5
 DEFAULT_WORKERS = 500
 DEFAULT_SESSIONS = 16
@@ -63,6 +68,12 @@ def _digits(n: int) -> str:
     return "".join(random.choices(string.digits, k=n))
 
 
+def _digits_nonzero(n: int) -> str:
+    first = random.choice("123456789")
+    rest = "".join(random.choices(string.digits, k=max(0, n - 1)))
+    return first + rest
+
+
 @dataclass(frozen=True)
 class Device:
     did: str
@@ -84,8 +95,8 @@ class Device:
             f"Build/RP1A.200720.012; Cronet/58.0.2991.0)"
         )
         return cls(
-            did=_digits(19),
-            iid=_digits(19),
+            did=_digits_nonzero(19),
+            iid=_digits_nonzero(19),
             model=model,
             brand=brand,
             os_version=osv,
@@ -102,6 +113,16 @@ class DevicePool:
 
     def next(self) -> Device:
         return self._devices[next(self._counter) % len(self._devices)]
+
+
+class HostPool:
+    def __init__(self):
+        self._cycle = itertools.cycle(HOSTS)
+        self._lock = threading.Lock()
+
+    def next(self) -> str:
+        with self._lock:
+            return next(self._cycle)
 
 
 class Stats:
@@ -122,6 +143,7 @@ class Stats:
 class ViewSender:
     def __init__(self, pool: DevicePool, sessions: int = DEFAULT_SESSIONS):
         self._pool = pool
+        self._hosts = HostPool()
         self._sessions = self._build_sessions(sessions)
         self._cycle = itertools.cycle(self._sessions)
         self._cycle_lock = threading.Lock()
@@ -134,6 +156,7 @@ class ViewSender:
         self.last_body_sent = None
         self.last_device = None
         self.last_build = None
+        self.last_host = None
         self.last_tt_status = None
         self.last_tt_msg = None
 
@@ -154,6 +177,7 @@ class ViewSender:
 
     def send(self, video_id: str, stats: Stats, delta_field: str = "play_delta") -> None:
         dev = self._pool.next()
+        host = self._hosts.next()
         build = random.choice(BUILDS)
 
         params = {
@@ -182,7 +206,7 @@ class ViewSender:
             "aweme_type": "0",
         }
         headers = {
-            "Host": HOST,
+            "Host": host,
             "Connection": "keep-alive",
             "Accept-Encoding": "gzip",
             "X-SS-REQ-TICKET": str(int(time.time() * 1000)),
@@ -190,12 +214,15 @@ class ViewSender:
             "User-Agent": dev.user_agent,
         }
 
+        url = f"https://{host}{ENDPOINT_PATH}"
+
         self.last_tt_status = None
         self.last_tt_msg = None
+        self.last_host = host
 
         try:
             r = self._session().post(
-                ENDPOINT,
+                url,
                 params=params,
                 data=body,
                 headers=headers,
@@ -205,7 +232,7 @@ class ViewSender:
             stats.hit("timeouts")
             self.last_status = -1
             self.last_body = "TIMEOUT"
-            self.last_url = ENDPOINT
+            self.last_url = url
             self.last_headers_sent = headers
             self.last_content_type = ""
             self.last_params = params
@@ -217,7 +244,7 @@ class ViewSender:
             stats.hit("errors")
             self.last_status = -2
             self.last_body = f"EXCEPTION: {e}"
-            self.last_url = ENDPOINT
+            self.last_url = url
             self.last_headers_sent = headers
             self.last_content_type = ""
             self.last_params = params
@@ -408,6 +435,7 @@ def probe_request(vid: str, delta_field: str = "play_delta") -> dict:
         "content_type": sender.last_content_type or "",
         "body_preview": body,
         "url": sender.last_url,
+        "host": sender.last_host,
         "headers_sent": sender.last_headers_sent,
         "params_sent": sender.last_params,
         "body_sent": sender.last_body_sent,
