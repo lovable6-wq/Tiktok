@@ -1,4 +1,3 @@
-
 import os
 from pathlib import Path
 from fastapi import FastAPI
@@ -20,6 +19,11 @@ class StartReq(BaseModel):
 
 class GenReq(BaseModel):
     amount: int = 100
+
+
+class ProbeReq(BaseModel):
+    url: str
+    mode: str = "view"
 
 
 @app.get("/", response_class=HTMLResponse)
@@ -49,6 +53,20 @@ def api_gen(req: GenReq):
     except Exception as e:
         return JSONResponse({"error": str(e)}, status_code=400)
     return {"count": len(devices), "devices": devices}
+
+
+@app.post("/api/probe")
+def api_probe(req: ProbeReq):
+    try:
+        vid = main.resolve_vid(req.url)
+    except Exception as e:
+        return JSONResponse({"error": str(e)}, status_code=400)
+    delta = "play_delta" if req.mode == "view" else "share_delta"
+    try:
+        result = main.probe_request(vid, delta)
+    except Exception as e:
+        return JSONResponse({"error": str(e)}, status_code=500)
+    return result
 
 
 @app.post("/api/start")
